@@ -66,12 +66,15 @@ def _link_one(worktree: Path, main: Path, relative: str) -> None:
     target = main / relative
     target.mkdir(parents=True, exist_ok=True)
     here = worktree / relative
-    if here.resolve() == target.resolve():
+    if here.exists() and here.samefile(target):
         return
     if here.is_symlink():
         _warn(f"{relative} 가 다른 곳을 가리킨다: {here.readlink()}")
         return
     if here.is_dir():
+        if not here.resolve().is_relative_to(worktree):
+            _warn(f"{relative} 가 워크트리 밖({here.resolve()})으로 이어져 건드리지 않았다")
+            return
         written = merge_into(here, target, worktree.name)
         _warn(f"{relative} 의 실제 디렉터리를 main 으로 합쳤다 ({len(written)}개 파일)")
         shutil.rmtree(here)
@@ -121,9 +124,10 @@ def rescue(path: Path) -> int:
     worktree, main = located
     for relative in LINKED:
         here = worktree / relative
-        if here.is_symlink() or not here.is_dir() or here.resolve() == (main / relative).resolve():
+        target = main / relative
+        if here.is_symlink() or not here.is_dir() or (target.exists() and here.samefile(target)):
             continue
-        for written in merge_into(here, main / relative, worktree.name):
+        for written in merge_into(here, target, worktree.name):
             sys.stdout.write(f"구출: {written}\n")
     return 0
 

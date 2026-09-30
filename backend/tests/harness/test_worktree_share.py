@@ -95,6 +95,27 @@ def test_ancestor_symlink_into_main_is_left_alone(repo: Path) -> None:
     assert (repo / "docs/superpowers/specs/spec.md").read_text() == "main spec\n"
 
 
+def test_case_variant_ancestor_symlink_into_main_is_left_alone(repo: Path) -> None:
+    if not (repo / "DOCS").exists():
+        pytest.skip("대소문자를 구분하는 파일시스템")
+    wt = add_worktree(repo, "-c", "core.hooksPath=/dev/null")
+    (wt / "docs").symlink_to(Path("../../DOCS"), target_is_directory=True)
+    assert share(wt, "link").returncode == 0
+    assert not (repo / "docs/superpowers").is_symlink()
+    assert (repo / "docs/superpowers/specs/spec.md").read_text() == "main spec\n"
+
+
+def test_directory_outside_the_worktree_is_never_deleted(repo: Path) -> None:
+    wt = add_worktree(repo, "-c", "core.hooksPath=/dev/null")
+    (repo / "elsewhere/superpowers").mkdir(parents=True)
+    (repo / "elsewhere/superpowers/keep.md").write_text("keep\n")
+    (wt / "docs").symlink_to(repo / "elsewhere", target_is_directory=True)
+    result = share(wt, "link")
+    assert result.returncode == 0
+    assert "워크트리 밖" in result.stderr
+    assert (repo / "elsewhere/superpowers/keep.md").read_text() == "keep\n"
+
+
 def test_one_failing_entry_does_not_stop_the_others(repo: Path) -> None:
     wt = add_worktree(repo, "-c", "core.hooksPath=/dev/null")
     (wt / "docs").write_text("a file where a directory should be\n")
