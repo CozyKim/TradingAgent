@@ -25,8 +25,8 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """이 저장소의 git hook 과 worktree_share.py 를 담은 임시 main 저장소."""
-    for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"):
-        monkeypatch.delenv(key, raising=False)  # git commit 이 pre-commit 에 넘기는 저장소 위치를 물려받지 않는다
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        monkeypatch.delenv(key)  # git commit 이 pre-commit 에 넘기는 GIT_DIR·GIT_INDEX_FILE 등을 물려받지 않는다
     for key, value in {
         "GIT_AUTHOR_NAME": "t",
         "GIT_AUTHOR_EMAIL": "t@t",

@@ -7,6 +7,7 @@ rescue <path>    워크트리 삭제 직전, LINKED 경로가 실제 디렉터�
 
 import argparse
 import filecmp
+import os
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,9 @@ COPIED = ("backend/.env",)
 
 
 def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+    # hook 이나 다른 git 명령 안에서 불려도 물려받은 GIT_DIR 등이 아니라 cwd 가 저장소를 정하게 한다.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout.strip()
 
 
 def locate(path: Path) -> tuple[Path, Path] | None:
@@ -59,32 +62,53 @@ def _warn(message: str) -> None:
     sys.stderr.write(f"worktree_share: {message}\n")
 
 
+def _link_one(worktree: Path, main: Path, relative: str) -> None:
+    target = main / relative
+    target.mkdir(parents=True, exist_ok=True)
+    here = worktree / relative
+    if here.resolve() == target.resolve():
+        return
+    if here.is_symlink():
+        _warn(f"{relative} 가 다른 곳을 가리킨다: {here.readlink()}")
+        return
+    if here.is_dir():
+        written = merge_into(here, target, worktree.name)
+        _warn(f"{relative} 의 실제 디렉터리를 main 으로 합쳤다 ({len(written)}개 파일)")
+        shutil.rmtree(here)
+    elif here.exists():
+        _warn(f"{relative} 가 파일이라 링크를 만들지 않았다")
+        return
+    here.parent.mkdir(parents=True, exist_ok=True)
+    here.symlink_to(target, target_is_directory=True)
+
+
+def _copy_one(worktree: Path, main: Path, relative: str) -> None:
+    source, here = main / relative, worktree / relative
+    if source.is_file() and not here.exists():
+        here.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, here)
+
+
 def link(start: Path) -> int:
-    located = locate(start)
+    """항목마다 따로 처리하고 실패는 경고만 한다. post-checkout 에서 불리므로 늘 0 을 돌려준다."""
+    try:
+        located = locate(start)
+    except (OSError, subprocess.CalledProcessError) as error:
+        _warn(f"link 건너뜀: {error}")
+        return 0
     if located is None:
         return 0
     worktree, main = located
     for relative in LINKED:
-        target = main / relative
-        target.mkdir(parents=True, exist_ok=True)
-        here = worktree / relative
-        if here.is_symlink():
-            if here.resolve() != target.resolve():
-                _warn(f"{relative} 가 다른 곳을 가리킨다: {here.readlink()}")
-            continue
-        if here.is_dir():
-            merge_into(here, target, worktree.name)
-            shutil.rmtree(here)
-        elif here.exists():
-            _warn(f"{relative} 가 파일이라 링크를 만들지 않았다")
-            continue
-        here.parent.mkdir(parents=True, exist_ok=True)
-        here.symlink_to(target, target_is_directory=True)
+        try:
+            _link_one(worktree, main, relative)
+        except OSError as error:
+            _warn(f"{relative} 링크 실패: {error}")
     for relative in COPIED:
-        source, here = main / relative, worktree / relative
-        if source.is_file() and not here.exists():
-            here.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, here)
+        try:
+            _copy_one(worktree, main, relative)
+        except OSError as error:
+            _warn(f"{relative} 복사 실패: {error}")
     return 0
 
 
@@ -97,7 +121,7 @@ def rescue(path: Path) -> int:
     worktree, main = located
     for relative in LINKED:
         here = worktree / relative
-        if here.is_symlink() or not here.is_dir():
+        if here.is_symlink() or not here.is_dir() or here.resolve() == (main / relative).resolve():
             continue
         for written in merge_into(here, main / relative, worktree.name):
             sys.stdout.write(f"구출: {written}\n")
