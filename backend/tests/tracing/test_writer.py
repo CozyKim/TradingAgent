@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -88,8 +89,27 @@ class Opaque:
         return f"Opaque({self.secret!r})"
 
 
-def disk_text(run_dir: Path) -> str:
-    return "\n".join(p.read_text() for p in run_dir.rglob("*") if p.is_file())
+def strings_in(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        mapping = cast("dict[str, object]", value)
+        return [text for key, item in mapping.items() for text in [key, *strings_in(item)]]
+    if isinstance(value, list):
+        return [text for item in cast("list[object]", value) for text in strings_in(item)]
+    return []
+
+
+def decoded_strings(run_dir: Path) -> list[str]:
+    """디스크의 모든 JSON 문서를 풀어 문자열 값과 키를 모은다 — 이스케이프가 몇 겹이든 원래 문자열로 비교하기 위해."""
+    found: list[str] = []
+    for path in run_dir.rglob("*"):
+        if path.suffix == ".jsonl":
+            for line in path.read_text().splitlines():
+                found += strings_in(json.loads(line))
+        elif path.suffix == ".json":
+            found += strings_in(json.loads(path.read_text()))
+    return found
 
 
 def test_secret_inside_repr_or_embedded_json_is_masked(tmp_path: Path) -> None:
@@ -99,18 +119,14 @@ def test_secret_inside_repr_or_embedded_json_is_masked(tmp_path: Path) -> None:
         "error",
         node="market",
         step=1,
-        payload={
-            "exc": Opaque(quoted),
-            "arguments": json.dumps({"pw": korean}),
-            "arguments_raw": json.dumps({"pw": quoted}),
-        },
+        payload={"exc": Opaque(quoted), "arguments": json.dumps({"pw": korean}), "raw": json.dumps({"pw": quoted})},
         message=repr(Opaque(quoted)),
     )
     summary = writer.close(interrupted=False)
-    text = disk_text(tmp_path / "run")
-    for leaked in (quoted, korean, json.dumps(quoted)[1:-1], json.dumps(korean)[1:-1], repr(quoted)[1:-1]):
-        assert leaked not in text
-    assert quoted not in json.dumps(summary)
+    leak_forms = {quoted, korean, json.dumps(quoted)[1:-1], json.dumps(korean)[1:-1], repr(quoted)[1:-1]}
+    for text in decoded_strings(tmp_path / "run") + strings_in(summary):
+        for form in leak_forms:
+            assert form not in text, (form, text)
 
 
 def test_short_numeric_secret_does_not_corrupt_json(tmp_path: Path) -> None:
