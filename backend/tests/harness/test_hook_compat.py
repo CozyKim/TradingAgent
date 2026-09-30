@@ -6,13 +6,16 @@ import pytest
 
 from .conftest import REPO_ROOT
 
-HOOK_SCRIPTS = [
-    ".claude/hooks/guard.py",
-    ".claude/hooks/ruff_on_edit.py",
-    ".claude/hooks/stop_check.py",
-    ".githooks/worktree_share.py",
-]
+HOOK_SCRIPTS = sorted(
+    path.relative_to(REPO_ROOT).as_posix()
+    for directory in (".claude/hooks", ".githooks")
+    for path in (REPO_ROOT / directory).glob("*.py")
+)
 SYSTEM_PYTHON = Path("/usr/bin/python3")
+
+
+def test_every_hook_script_is_covered() -> None:
+    assert {".claude/hooks/guard.py", ".githooks/worktree_share.py"} <= set(HOOK_SCRIPTS)
 
 
 @pytest.mark.parametrize("relative", HOOK_SCRIPTS)

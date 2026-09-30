@@ -52,3 +52,26 @@ def test_signature_is_hidden_from_repr() -> None:
 def test_blank_approver_is_rejected() -> None:
     with pytest.raises(ValueError, match="approver"):
         grant(PROPOSAL, approver=" ")
+
+
+ALTERNATIVES: dict[str, object] = {
+    "ticker": "000660",
+    "side": Side.SELL,
+    "quantity": Decimal("2"),
+    "limit_price": Decimal("70000"),
+    "rationale": "not approved",
+}
+
+
+def test_every_proposal_field_is_covered_by_this_test() -> None:
+    assert {field.name for field in dataclasses.fields(OrderProposal)} == set(ALTERNATIVES), (
+        "OrderProposal 에 필드가 생기면 ALTERNATIVES 에 대체값을 넣는다 — 서명이 그 필드를 지키는지 확인하기 위해서다"
+    )
+
+
+@pytest.mark.parametrize("field_name", sorted(ALTERNATIVES))
+def test_changing_any_proposal_field_invalidates_the_signature(field_name: str) -> None:
+    approved = grant(PROPOSAL, approver="kjh")
+    tampered = dataclasses.replace(PROPOSAL, **{field_name: ALTERNATIVES[field_name]})
+    with pytest.raises(PermissionError, match="grant"):
+        dataclasses.replace(approved, proposal=tampered)

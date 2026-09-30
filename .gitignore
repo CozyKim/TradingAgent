@@ -11,6 +11,9 @@ docs/superpowers
 .worktrees
 .claude/worktrees
 
+# 개인 Claude Code 설정 (Task 11 의 실험용 hook 등)
+.claude/settings.local.json
+
 # Python·도구 산출물
 .venv/
 __pycache__/

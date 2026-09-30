@@ -7,17 +7,17 @@
 analysis(market·social·news·fundamental) → discuss(bull·bear researcher, head researcher, trader, aggressive·conservative·neutral analyst) → decision(research manager, portfolio manager) → approval(사람 승인 interrupt) → execution(Broker)
 
 - 노드는 그래프 state 로만 데이터를 주고받는다.
-- `trading_agent.agent.graph.build_graph()` 는 컴파일하지 않은 `StateGraph` 를 돌려준다. 컴파일과 checkpointer 선택은 실행하는 쪽(CLI, cron)이 한다. 그래프 입력은 `{"ticker": ..., "as_of": "YYYY-MM-DD"}` 다.
+- 그래프 계약: `trading_agent.agent.graph.build_graph()` 는 컴파일하지 않은 `StateGraph` 를 돌려준다 — 아직 구현 전이라 CLI 는 "그래프 미구현" 으로 exit 2 한다. 컴파일과 checkpointer 선택은 실행하는 쪽(CLI, cron)이 한다. 그래프 입력은 `{"ticker": ..., "as_of": "YYYY-MM-DD"}` 다.
 
 ## 주문은 한 길로만 나간다
 
 `OrderProposal` → approval 노드의 `grant()` → `ApprovedOrder` → execution 노드 → `get_broker().place()`
 
 - `ApprovedOrder` 는 `grant()` 로만 만들어진다. 승인 내용에 묶인 HMAC 서명을 pyright strict 의 `reportPrivateUsage`(비공개 `_sign`)와 런타임 검사가 함께 지키므로, `dataclasses.replace` 로 승인된 제안·승인자·시각을 바꾸면 거부된다.
-- 주문 수치는 `Decimal` 이다. LLM 출력 JSON 은 `json.loads(..., parse_float=Decimal, parse_int=Decimal)` 로 float·int 를 거치지 않고 파싱한다.
+- 주문 수치는 `Decimal` 이다. LLM 출력 JSON 은 `json.loads(..., parse_float=Decimal, parse_int=Decimal)` 로 float·int 를 거치지 않고 파싱하고, `side` 는 `Side(값)` 으로 바꾼다 — `"hold"` 같은 값은 거기서 거부된다.
 - live·dry-run 은 `current_mode()` 한 곳이 `TRADING_AGENT_MODE` 를 읽어 정하고, 기본값은 dry-run 이다.
 - 모듈 경계의 기준은 `backend/pyproject.toml` 의 import-linter 계약이다. 경계를 바꿀 때는 계약부터 고친다.
-- `backend/.env` 에는 dev·모의투자 설정만 둔다. live 자격 증명은 다른 보관처에 둔다.
+- `backend/.env` 에는 dev·모의투자 설정만 둔다. live 자격 증명은 저장소 밖의 보관처에 둔다.
 
 ## 명령 — `backend/` 에서
 

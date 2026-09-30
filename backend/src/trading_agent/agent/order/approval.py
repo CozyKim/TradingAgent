@@ -15,17 +15,16 @@ _KEY = secrets.token_bytes(32)
 
 
 def _sign(proposal: OrderProposal, approver: str, approved_at: datetime) -> _Signature:
-    """승인 내용 전체에 대한 HMAC. 키는 프로세스마다 새로 만들어져 다른 프로세스의 서명은 통하지 않는다."""
-    fields = [
-        proposal.ticker,
-        str(proposal.side),
-        str(proposal.quantity),
-        None if proposal.limit_price is None else str(proposal.limit_price),
-        proposal.rationale,
-        approver,
-        approved_at.isoformat(),
-    ]
-    message = json.dumps(fields, ensure_ascii=False).encode()
+    """승인 내용 전체에 대한 HMAC. 제안의 필드는 dataclass 정의에서 읽으므로 새 필드도 자동으로 서명에 들어간다.
+
+    키는 프로세스마다 새로 만들어져 다른 프로세스의 서명은 통하지 않는다.
+    """
+    fields = {
+        field.name: None if value is None else str(value)
+        for field in dataclasses.fields(proposal)
+        for value in [getattr(proposal, field.name)]
+    }
+    message = json.dumps([fields, approver, approved_at.isoformat()], ensure_ascii=False, sort_keys=True).encode()
     return _Signature(hmac.new(_KEY, message, hashlib.sha256).hexdigest())
 
 

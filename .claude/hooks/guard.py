@@ -23,6 +23,11 @@ REMOVE_REASON = (
     "git worktree remove 는 산출물 구출을 거쳐야 한다. 실제 워크트리 디렉터리 경로를 "
     "한 줄짜리 git worktree remove 명령에 직접 적어 다시 실행한다 (셸 변수와 'cd -' 는 가드가 따라가지 못한다)."
 )
+MENTION_REASON = (
+    "명령 텍스트에 git … worktree remove 문구가 있어 가드가 삭제 명령으로 볼 수 있다. 삭제가 아니라 그 문구를 "
+    "쓰는 중이면 커밋 메시지는 Write 도구로 파일에 써서 git commit -F <파일> 로, 검색은 Grep 도구로, "
+    "파일 내용은 Write·Edit 도구로 다룬다."
+)
 
 
 def blocked_reason(command: str) -> str | None:
@@ -82,10 +87,15 @@ def worktree_remove_targets(command: str, cwd: Path) -> list[Path]:
 
 
 def removal_plan(command: str, cwd: Path) -> tuple[list[Path], str | None]:
-    """구출할 워크트리 목록과 차단 사유. 삭제 명령이 보이는데 대상을 실제 디렉터리로 확정하지 못하면 막는다."""
+    """구출할 워크트리 목록과 차단 사유.
+
+    삭제 명령의 대상이 실제 디렉터리가 아니면 막는다. 삭제 명령은 없는데 문구만 보이면 다른 안내로 막는다.
+    """
     targets = worktree_remove_targets(command, cwd)
-    if REMOVE_MENTION.search(command) and (not targets or not all(target.is_dir() for target in targets)):
+    if targets and not all(target.is_dir() for target in targets):
         return targets, REMOVE_REASON
+    if not targets and REMOVE_MENTION.search(command):
+        return targets, MENTION_REASON
     return targets, None
 
 

@@ -82,11 +82,30 @@ def test_worktree_remove_targets(guard: ModuleType, command: str, expected: list
 
 
 @pytest.mark.parametrize(
-    "command", ['git worktree remove "$WT"', "cd - && git worktree remove wt", "git worktree remove gone"]
+    "command",
+    [
+        'git worktree remove "$WT"',
+        "cd - && git worktree remove wt",
+        "git worktree remove gone",
+        "git worktree 'remove' \"$WT\"",
+    ],
 )
 def test_unresolved_worktree_removal_is_blocked(guard: ModuleType, tmp_path: Path, command: str) -> None:
     _, reason = guard.removal_plan(command, tmp_path)
     assert reason == guard.REMOVE_REASON
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git commit -m "docs: git worktree remove 전 구출 안내"',
+        'git grep "worktree remove"',
+        "cat >> notes.md <<'EOF'\n작업 기록: git worktree remove 전에 구출한다\nEOF",
+    ],
+)
+def test_mention_only_gets_its_own_reason(guard: ModuleType, tmp_path: Path, command: str) -> None:
+    targets, reason = guard.removal_plan(command, tmp_path)
+    assert (targets, reason) == ([], guard.MENTION_REASON)
 
 
 def test_resolved_worktree_removal_is_allowed(guard: ModuleType, tmp_path: Path) -> None:

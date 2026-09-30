@@ -23,9 +23,19 @@ class OrderProposal:
     def __post_init__(self) -> None:
         if not self.ticker.strip():
             raise ValueError("ticker 가 비어 있다")
+        _require_side(self.side)
         _require_positive_decimal("quantity", self.quantity)
         if self.limit_price is not None:
             _require_positive_decimal("limit_price", self.limit_price)
+
+
+def _require_side(value: object) -> None:
+    """LLM 출력의 "hold" 같은 값이 매수·매도로 해석되지 않게 Side 가 아니면 거부한다.
+
+    문자열은 Side(값) 으로 바꿔 넘긴다.
+    """
+    if not isinstance(value, Side):
+        raise TypeError(f"side 는 Side 여야 한다 (받은 값: {value!r})")
 
 
 def _require_positive_decimal(name: str, value: object) -> None:

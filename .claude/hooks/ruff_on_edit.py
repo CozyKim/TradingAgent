@@ -22,6 +22,20 @@ def should_lint(path: Path, root: Path = ROOT) -> bool:
     return any(relative.parts[: len(d.parts)] == d.parts for d in LINTED_DIRS)
 
 
+def ruff_commands(path: Path) -> tuple[list[str], list[str]]:
+    """(format, check) 명령. 편집 도중에는 미사용 import(F401)를 보지 않는다 — 다음 편집에서 쓸 import 를 지우지 않도록.
+
+    RUF100 도 함께 끈다. 켜 두면 `# noqa: F401` 을 쓸모없는 noqa 로 보고 지워, Stop 의 make check 와 서로 되돌린다.
+    남은 미사용 import 는 Stop 의 make check 가 잡는다.
+    """
+    ruff = ["uv", "run", "--directory", str(BACKEND), "ruff"]
+    config = ["--config", str(BACKEND / "pyproject.toml")]
+    return (
+        [*ruff, "format", *config, str(path)],
+        [*ruff, "check", "--fix", "--ignore", "F401,RUF100", *config, str(path)],
+    )
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     raw = data.get("tool_input", {}).get("file_path")
@@ -30,14 +44,9 @@ def main() -> int:
     path = Path(raw)
     if not path.exists() or not should_lint(path):
         return 0
-    ruff = ["uv", "run", "--directory", str(BACKEND), "ruff"]
-    config = ["--config", str(BACKEND / "pyproject.toml")]
-    subprocess.run([*ruff, "format", *config, str(path)], capture_output=True, check=False)
-    # 편집 도중에는 미사용 import(F401)를 보지 않는다. 다음 편집에서 쓸 import 를 지우지 않도록.
-    # 남은 미사용 import 는 Stop 의 make check 가 잡는다.
-    check = subprocess.run(
-        [*ruff, "check", "--fix", "--ignore", "F401", *config, str(path)], capture_output=True, text=True, check=False
-    )
+    format_command, check_command = ruff_commands(path)
+    subprocess.run(format_command, capture_output=True, check=False)
+    check = subprocess.run(check_command, capture_output=True, text=True, check=False)
     if check.returncode != 0:
         sys.stderr.write(f"ruff 위반이 남아 있다 — 고친 뒤 계속하라:\n{check.stdout}{check.stderr}")
         return 2

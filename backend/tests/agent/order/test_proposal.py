@@ -41,3 +41,13 @@ def test_non_positive_or_non_finite_quantity_is_rejected(value: str) -> None:
 def test_blank_ticker_is_rejected() -> None:
     with pytest.raises(ValueError, match="ticker"):
         make(ticker="  ")
+
+
+@pytest.mark.parametrize("raw", ["hold", "buy", "SELL"])
+def test_raw_string_side_is_rejected(raw: str) -> None:
+    with pytest.raises(TypeError, match="side"):
+        make(side=cast(Any, raw))
+
+
+def test_parsed_side_is_accepted() -> None:
+    assert make(side=Side("sell")).side is Side.SELL
