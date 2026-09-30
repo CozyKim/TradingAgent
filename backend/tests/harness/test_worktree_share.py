@@ -1,0 +1,82 @@
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+from .conftest import git
+
+WORKTREE = ".worktrees/feat"
+
+
+def add_worktree(repo: Path, *config: str) -> Path:
+    git(repo, *config, "worktree", "add", "-q", WORKTREE, "-b", "feat")
+    return repo / WORKTREE
+
+
+def share(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    script = cwd / ".githooks/worktree_share.py"
+    return subprocess.run([sys.executable, str(script), *args], cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def test_worktree_add_links_artifacts_and_copies_env(repo: Path) -> None:
+    wt = add_worktree(repo)
+    assert (wt / "docs/superpowers").is_symlink()
+    assert (wt / "docs/superpowers").resolve() == (repo / "docs/superpowers").resolve()
+    assert (wt / ".superpowers").is_symlink()
+    assert (repo / ".superpowers").is_dir()
+    assert (wt / "backend/.env").read_text() == "DEV_API_KEY=dev-1234\n"
+    assert stat.S_IMODE((wt / "backend/.env").stat().st_mode) == 0o600
+    assert git(wt, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def test_link_is_idempotent_and_keeps_worktree_env(repo: Path) -> None:
+    wt = add_worktree(repo)
+    (wt / "backend/.env").write_text("DEV_API_KEY=changed-in-worktree\n")
+    assert share(wt, "link").returncode == 0
+    assert (wt / "backend/.env").read_text() == "DEV_API_KEY=changed-in-worktree\n"
+    assert (wt / "docs/superpowers").is_symlink()
+
+
+def test_real_directory_is_merged_then_linked(repo: Path) -> None:
+    wt = add_worktree(repo, "-c", "core.hooksPath=/dev/null")
+    specs = wt / "docs/superpowers/specs"
+    specs.mkdir(parents=True)
+    (specs / "spec.md").write_text("worktree edit\n")
+    (specs / "new.md").write_text("new in worktree\n")
+    assert share(wt, "link").returncode == 0
+    assert (wt / "docs/superpowers").is_symlink()
+    assert (repo / "docs/superpowers/specs/spec.md").read_text() == "main spec\n"
+    assert (repo / "docs/superpowers/specs/spec.md.from-feat").read_text() == "worktree edit\n"
+    assert (repo / "docs/superpowers/specs/new.md").read_text() == "new in worktree\n"
+
+
+def test_rescue_copies_real_directories_and_leaves_env_alone(repo: Path) -> None:
+    wt = add_worktree(repo, "-c", "core.hooksPath=/dev/null")
+    (wt / ".superpowers/sdd").mkdir(parents=True)
+    (wt / ".superpowers/sdd/progress.md").write_text("ledger\n")
+    (wt / "backend").mkdir(exist_ok=True)
+    (wt / "backend/.env").write_text("DEV_API_KEY=worktree-only\n")
+    assert share(repo, "rescue", str(wt)).returncode == 0
+    assert (repo / ".superpowers/sdd/progress.md").read_text() == "ledger\n"
+    assert (repo / "backend/.env").read_text() == "DEV_API_KEY=dev-1234\n"
+
+
+def test_rescue_ignores_main_worktree_and_missing_paths(repo: Path) -> None:
+    assert share(repo, "rescue", str(repo)).returncode == 0
+    assert share(repo, "rescue", str(repo / "nope")).returncode == 0
+
+
+def test_superpowers_style_removal_keeps_the_plan(repo: Path) -> None:
+    wt = add_worktree(repo)
+    (wt / "docs/superpowers/plans").mkdir(parents=True)
+    (wt / "docs/superpowers/plans/plan.md").write_text("plan written in worktree\n")
+    git(repo, "worktree", "remove", WORKTREE)
+    assert not wt.exists()
+    assert (repo / "docs/superpowers/plans/plan.md").read_text() == "plan written in worktree\n"
+
+
+def test_main_checkout_is_untouched(repo: Path) -> None:
+    git(repo, "checkout", "-q", "-b", "other")
+    assert not (repo / "docs/superpowers").is_symlink()
+    assert os.listdir(repo / "docs/superpowers") == ["specs"]
