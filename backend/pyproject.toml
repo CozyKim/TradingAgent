@@ -1,0 +1,68 @@
+[project]
+name = "trading-agent"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "langchain>=1.4.3",
+    "langgraph>=1.2.12",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "FIX", "ERA", "PGH003", "PGH004", "T20"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["trading_agent"]
+
+[tool.pyright]
+include = ["src", "tests", "../.claude/hooks", "../.githooks"]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+# langgraph 는 py.typed 가 없고 시그니처에 Unknown 이 섞여 있다. 그 두 규칙만 끄고 나머지 strict 규칙은 유지한다.
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.importlinter]
+root_package = "trading_agent"
+
+[[tool.importlinter.contracts]]
+name = "노드는 서로 import 하지 않는다 — 그래프 state 로만 주고받는다"
+type = "independence"
+modules = ["trading_agent.agent.node.*.*"]
+
+[[tool.importlinter.contracts]]
+name = "agent 레이어: graph > node > order > tools | memory"
+type = "layers"
+layers = [
+    "trading_agent.agent.graph",
+    "trading_agent.agent.node",
+    "trading_agent.agent.order",
+    "trading_agent.agent.tools | trading_agent.agent.memory",
+]
+
+[[tool.importlinter.contracts]]
+name = "tracing 은 도메인(agent)을 모른다"
+type = "forbidden"
+source_modules = ["trading_agent.tracing"]
+forbidden_modules = ["trading_agent.agent"]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.15",
+    "pyright>=1.1.414",
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+]

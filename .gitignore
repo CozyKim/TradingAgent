@@ -4,3 +4,20 @@
 
 # LangGraph
 .langgraph_api/
+
+# Superpowers 작업 산출물과 워크트리 (symlink 도 ignore 되도록 끝 / 없이)
+docs/superpowers
+.superpowers
+.worktrees
+.claude/worktrees
+
+# Python·도구 산출물
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+backend/runs/
+
+# 비밀값 — backend/.env.example 만 커밋한다
+.env
