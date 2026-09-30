@@ -1,4 +1,6 @@
 import json
+import re
+import time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -41,6 +43,29 @@ def fake_graph() -> StateGraph[Any, Any, Any, Any]:
     builder.add_edge("propose", "approval")
     builder.add_edge("approval", END)
     return builder
+
+
+def fast_sibling(state: State) -> dict[str, Any]:
+    return {}
+
+
+def slow_sibling(state: State) -> dict[str, Any]:
+    time.sleep(0.2)
+    return {}
+
+
+def parallel_failing_graph(sibling: Any) -> Any:
+    def build() -> StateGraph[Any, Any, Any, Any]:
+        builder = StateGraph(State)
+        builder.add_node("boom", boom)
+        builder.add_node("sibling", sibling)
+        builder.add_edge(START, "boom")
+        builder.add_edge(START, "sibling")
+        builder.add_edge("boom", END)
+        builder.add_edge("sibling", END)
+        return builder
+
+    return build
 
 
 def failing_graph() -> StateGraph[Any, Any, Any, Any]:
@@ -90,16 +115,24 @@ def test_node_failure_is_recorded_and_exits_1(tmp_path: Path) -> None:
     assert "node exploded" in summary["errors"][0]["message"]
 
 
-def test_ticker_cannot_escape_the_runs_directory(tmp_path: Path) -> None:
-    assert (
-        main(
-            ["run", "--ticker", "../../evil/x", "--as-of", "2026-09-30", "--out", str(tmp_path)], load_graph=fake_graph
-        )
-        == 0
-    )
+@pytest.mark.parametrize("sibling", [fast_sibling, slow_sibling])
+def test_parallel_node_failure_is_blamed_on_the_failing_node(tmp_path: Path, sibling: Any) -> None:
+    assert run(tmp_path, loader=parallel_failing_graph(sibling)) == 1
     [run_dir] = list(tmp_path.iterdir())
-    assert run_dir.parent == tmp_path
-    assert "/" not in run_dir.name
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert [e["node"] for e in summary["errors"]] == ["boom"]
+    assert "node exploded" in summary["errors"][0]["message"]
+    events = [json.loads(line) for line in (run_dir / "trace.jsonl").read_text().splitlines()]
+    assert ("node_end", "boom") not in [(e["kind"], e["node"]) for e in events]
+
+
+def test_ticker_cannot_escape_the_runs_directory(tmp_path: Path) -> None:
+    out = tmp_path / "runs"
+    argv = ["run", "--ticker", "../../evil/x", "--as-of", "2026-09-30", "--out", str(out)]
+    assert main(argv, load_graph=fake_graph) == 0
+    [run_dir] = list(out.iterdir())
+    assert re.fullmatch(r"\d{8}T\d{6}Z-\.\._\.\._evil_x", run_dir.name)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["runs"]
 
 
 def test_two_runs_in_the_same_second_get_distinct_directories(tmp_path: Path) -> None:

@@ -61,6 +61,7 @@ class _RunState:
     started: dict[str, float] = field(default_factory=dict[str, float])
     names: dict[str, tuple[str, int]] = field(default_factory=dict[str, tuple[str, int]])
     interrupts: list[Any] = field(default_factory=list[Any])
+    node_failed: bool = False
 
 
 async def _stream(graph: Compiled, inputs: dict[str, Any], config: RunnableConfig, writer: TraceWriter) -> _RunState:
@@ -74,6 +75,10 @@ async def _stream(graph: Compiled, inputs: dict[str, Any], config: RunnableConfi
             elif kind == "task_result":
                 started = state.started.pop(payload["id"], None)
                 ms = None if started is None else (time.perf_counter() - started) * 1000
+                if payload.get("error") is not None:
+                    state.node_failed = True
+                    writer.event("error", node=payload["name"], step=step, ms=ms, message=repr(payload["error"]))
+                    continue
                 result: dict[str, Any] = payload["result"] or {}
                 updated = sorted(result)
                 writer.event("node_end", node=payload["name"], step=step, ms=ms, payload=result, updated=updated)
@@ -81,6 +86,9 @@ async def _stream(graph: Compiled, inputs: dict[str, Any], config: RunnableConfi
                     state.interrupts.append(interrupt["value"])
                     writer.event("interrupt", node=payload["name"], step=step, payload=interrupt["value"])
     except Exception as error:
+        if state.node_failed:
+            raise
+        # 노드 하나만 돌다 실패하면 LangGraph 가 task_result 를 보내지 않는다 — 그때는 시작만 된 task 가 실패한 노드다.
         for task_id, started in state.started.items():
             name, step = state.names[task_id]
             ms = (time.perf_counter() - started) * 1000
