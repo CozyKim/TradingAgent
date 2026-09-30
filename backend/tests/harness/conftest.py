@@ -18,6 +18,21 @@ def load_script(relative: str) -> ModuleType:
     return module
 
 
+@pytest.fixture
+def guard() -> ModuleType:
+    return load_script(".claude/hooks/guard.py")
+
+
+@pytest.fixture
+def stop_check() -> ModuleType:
+    return load_script(".claude/hooks/stop_check.py")
+
+
+@pytest.fixture
+def ruff_on_edit() -> ModuleType:
+    return load_script(".claude/hooks/ruff_on_edit.py")
+
+
 def git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
 
