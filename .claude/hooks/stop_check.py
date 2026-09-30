@@ -1,7 +1,10 @@
 """Stop 게이트 — backend 에 변경이 있으면 make check 가 통과해야 턴을 끝낸다.
 
-같은 세션에서 MAX_BLOCKS 번 연속 막히면 무한 루프 대신 경고와 함께 종료를 허용한다.
+같은 세션에서 make check 가 MAX_BLOCKS 번 연속 실패하면, 그 전까지는 막고 MAX_BLOCKS 번째에는
+무한 루프 대신 경고와 함께 종료를 허용한다.
 """
+
+from __future__ import annotations
 
 import json
 import subprocess
@@ -15,7 +18,7 @@ MAX_BLOCKS = 3
 TAIL_LINES = 60
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Decision:
     exit_code: int
     blocks: int
@@ -39,6 +42,14 @@ def counter_path(session_id: str) -> Path:
     return Path(tempfile.gettempdir()) / "trading-agent-stop-hook" / f"{safe}.count"
 
 
+def read_blocks(counter: Path) -> int:
+    """카운터가 없거나 깨져 있으면 0 으로 본다 — 게이트가 예외로 꺼지지 않게."""
+    try:
+        return int(counter.read_text())
+    except (OSError, ValueError):
+        return 0
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     counter = counter_path(str(data.get("session_id", "")))
@@ -52,7 +63,7 @@ def main() -> int:
             ["make", "-C", "backend", "check"], cwd=ROOT, capture_output=True, text=True, check=False
         )
         check_passed, output = check.returncode == 0, check.stdout + check.stderr
-    previous = int(counter.read_text()) if counter.exists() else 0
+    previous = read_blocks(counter)
     decision = decide(changed=changed, check_passed=check_passed, previous_blocks=previous, output=output)
     if decision.blocks:
         counter.parent.mkdir(parents=True, exist_ok=True)

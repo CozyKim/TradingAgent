@@ -30,7 +30,17 @@ def test_live_mode_is_blocked(guard: ModuleType, command: str) -> None:
 
 @pytest.mark.parametrize(
     "command",
-    ["cat backend/.env", "source .env", "cp .env.example .env", "echo X=1 >> backend/.env", "grep KEY '.env'"],
+    [
+        "cat backend/.env",
+        "source .env",
+        "cp .env.example .env",
+        "echo X=1 >> backend/.env",
+        "grep KEY '.env'",
+        "cat .env*",
+        "cat backend/.env.local",
+        "cat .env.production",
+        "cat backend/{.env,x}",
+    ],
 )
 def test_env_file_is_blocked(guard: ModuleType, command: str) -> None:
     assert guard.blocked_reason(command) == guard.ENV_REASON
@@ -42,6 +52,7 @@ def test_env_file_is_blocked(guard: ModuleType, command: str) -> None:
         "cat backend/.env.example",
         "ls -la",
         "direnv allow .envrc",
+        "backend/.venv/bin/python -V",
         "echo $ENV",
         "TRADING_AGENT_MODE=dry-run uv run trading-agent run --ticker 005930 --as-of 2026-09-30",
         "grep -rn TRADING_AGENT_MODE src",
@@ -57,12 +68,30 @@ def test_ordinary_commands_pass(guard: ModuleType, command: str) -> None:
         ("git worktree remove .worktrees/a", ["/repo/.worktrees/a"]),
         ("cd /other && git worktree remove --force wt", ["/other/wt"]),
         ("git -C /repo2 worktree remove x; git worktree prune", ["/repo2/x"]),
+        ("cd /other\ngit worktree remove wt", ["/other/wt"]),
+        ("git worktree prune\ngit worktree remove x", ["/repo/x"]),
+        ("git status # check\ngit worktree remove x", ["/repo/x"]),
+        ("git --no-pager worktree remove x", ["/repo/x"]),
+        ("GIT_TRACE=1 git worktree remove x", ["/repo/x"]),
         ("git worktree list", []),
         ('echo "git worktree remove x"', []),
     ],
 )
 def test_worktree_remove_targets(guard: ModuleType, command: str, expected: list[str]) -> None:
     assert guard.worktree_remove_targets(command, Path("/repo")) == [Path(p).resolve() for p in expected]
+
+
+@pytest.mark.parametrize(
+    "command", ['git worktree remove "$WT"', "cd - && git worktree remove wt", "git worktree remove gone"]
+)
+def test_unresolved_worktree_removal_is_blocked(guard: ModuleType, tmp_path: Path, command: str) -> None:
+    _, reason = guard.removal_plan(command, tmp_path)
+    assert reason == guard.REMOVE_REASON
+
+
+def test_resolved_worktree_removal_is_allowed(guard: ModuleType, tmp_path: Path) -> None:
+    (tmp_path / "wt").mkdir()
+    assert guard.removal_plan("git worktree remove wt", tmp_path) == ([(tmp_path / "wt").resolve()], None)
 
 
 def test_hook_exits_2_with_reason_on_stderr(tmp_path: Path) -> None:
@@ -77,6 +106,15 @@ def test_hook_rescues_before_worktree_removal(repo: Path) -> None:
     plan.parent.mkdir(parents=True)
     plan.write_text("worktree plan\n")
     assert run_guard("git worktree remove .worktrees/feat", repo).returncode == 0
+    assert (repo / "docs/superpowers/plans/plan.md").read_text() == "worktree plan\n"
+
+
+def test_hook_rescues_before_multi_line_worktree_removal(repo: Path) -> None:
+    git(repo, "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", ".worktrees/feat", "-b", "feat")
+    plan = repo / ".worktrees/feat/docs/superpowers/plans/plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("worktree plan\n")
+    assert run_guard("git status\ngit worktree remove .worktrees/feat", repo).returncode == 0
     assert (repo / "docs/superpowers/plans/plan.md").read_text() == "worktree plan\n"
 
 

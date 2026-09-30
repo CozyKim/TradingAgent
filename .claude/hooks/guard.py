@@ -1,5 +1,7 @@
 """PreToolUse(Bash) 가드 — live 주문 모드와 .env 접근을 막고, 워크트리 삭제 전에 산출물을 main 으로 구출한다."""
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -9,11 +11,18 @@ import sys
 from pathlib import Path
 
 LIVE_MODE = re.compile(r"TRADING_AGENT_MODE\s*=\s*[\"']?live\b")
-ENV_FILE = re.compile(r"(?:^|[\s/=<>|;&\"'(])\.env(?=$|[\s\"';|&<>)])")
-OPERATORS = frozenset({"&&", "||", ";", "|", "&", "(", ")"})
+ENV_FILE = re.compile(r"(?:^|[\s/=<>|;&\"'(,{])\.env(?:\.(?!example(?:$|[^\w.-]))[\w.-]+)?(?=$|[\s\"';|&<>)*?,{}\[\]])")
+REMOVE_MENTION = re.compile(r"\bgit\b[\s\S]*?\bworktree\s+remove\b")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+PUNCTUATION = "();<>|&\n"
+SEPARATOR_CHARS = frozenset("();|&\n")
 WORKTREE_SHARE = Path(__file__).resolve().parents[2] / ".githooks" / "worktree_share.py"
 LIVE_REASON = "live 주문 모드(TRADING_AGENT_MODE=live)는 에이전트가 실행하지 않는다. 사람이 직접 실행한다."
-ENV_REASON = ".env 는 에이전트가 읽거나 쓰지 않는다. 필요한 키 이름은 .env.example 을 본다."
+ENV_REASON = ".env 파일은 에이전트가 읽거나 쓰지 않는다. 필요한 키 이름은 .env.example 을 본다."
+REMOVE_REASON = (
+    "git worktree remove 는 산출물 구출을 거쳐야 한다. 실제 워크트리 디렉터리 경로를 "
+    "한 줄짜리 git worktree remove 명령에 직접 적어 다시 실행한다 (셸 변수와 'cd -' 는 가드가 따라가지 못한다)."
+)
 
 
 def blocked_reason(command: str) -> str | None:
@@ -25,12 +34,15 @@ def blocked_reason(command: str) -> str | None:
 
 
 def _segments(command: str) -> list[list[str]]:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    """명령을 &&·||·;·|·&·괄호·줄바꿈 기준으로 나눈다. 따옴표 안의 줄바꿈은 토큰에 남는다."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=PUNCTUATION)
+    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
+    lexer.commenters = ""
     segments: list[list[str]] = [[]]
     try:
         for token in lexer:
-            if token in OPERATORS:
+            if token and set(token) <= SEPARATOR_CHARS:
                 segments.append([])
             else:
                 segments[-1].append(token)
@@ -40,26 +52,41 @@ def _segments(command: str) -> list[list[str]]:
 
 
 def worktree_remove_targets(command: str, cwd: Path) -> list[Path]:
-    """`git [-C dir] worktree remove [옵션] <path>` 의 대상 경로를 앞선 cd 를 따라가며 찾는다."""
+    """`git [전역 옵션] worktree remove [옵션] <path>` 의 대상 경로를 앞선 cd 를 따라가며 찾는다."""
     targets: list[Path] = []
     here = cwd
     for tokens in _segments(command):
+        while tokens and ASSIGNMENT.match(tokens[0]):
+            tokens = tokens[1:]
+        if not tokens:
+            continue
         if tokens[0] == "cd" and len(tokens) > 1:
             here = (here / os.path.expanduser(tokens[1])).resolve()
             continue
         if tokens[0] != "git":
             continue
         base, rest = here, tokens[1:]
-        while len(rest) >= 2 and rest[0] in ("-C", "-c"):
-            if rest[0] == "-C":
-                base = (base / os.path.expanduser(rest[1])).resolve()
-            rest = rest[2:]
+        while rest and rest[0].startswith("-"):
+            if rest[0] in ("-C", "-c") and len(rest) >= 2:
+                if rest[0] == "-C":
+                    base = (base / os.path.expanduser(rest[1])).resolve()
+                rest = rest[2:]
+            else:
+                rest = rest[1:]
         if rest[:2] != ["worktree", "remove"]:
             continue
         paths = [token for token in rest[2:] if not token.startswith("-")]
         if paths:
             targets.append((base / os.path.expanduser(paths[0])).resolve())
     return targets
+
+
+def removal_plan(command: str, cwd: Path) -> tuple[list[Path], str | None]:
+    """구출할 워크트리 목록과 차단 사유. 삭제 명령이 보이는데 대상을 실제 디렉터리로 확정하지 못하면 막는다."""
+    targets = worktree_remove_targets(command, cwd)
+    if REMOVE_MENTION.search(command) and (not targets or not all(target.is_dir() for target in targets)):
+        return targets, REMOVE_REASON
+    return targets, None
 
 
 def main() -> int:
@@ -70,7 +97,11 @@ def main() -> int:
         sys.stderr.write(reason + "\n")
         return 2
     cwd = Path(str(data.get("cwd") or Path.cwd()))
-    for target in worktree_remove_targets(command, cwd):
+    targets, reason = removal_plan(command, cwd)
+    if reason is not None:
+        sys.stderr.write(reason + "\n")
+        return 2
+    for target in targets:
         rescue = subprocess.run(
             [sys.executable, str(WORKTREE_SHARE), "rescue", str(target)],
             capture_output=True,

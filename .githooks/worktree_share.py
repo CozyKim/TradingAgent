@@ -5,6 +5,8 @@ link             연결된 워크트리에 LINKED 경로를 main 을 가리키�
 rescue <path>    워크트리 삭제 직전, LINKED 경로가 실제 디렉터리면 파일을 main 으로 구출한다.
 """
 
+from __future__ import annotations
+
 import argparse
 import filecmp
 import os

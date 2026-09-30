@@ -21,3 +21,5 @@ backend/runs/
 
 # 비밀값 — backend/.env.example 만 커밋한다
 .env
+.env.*
+!.env.example

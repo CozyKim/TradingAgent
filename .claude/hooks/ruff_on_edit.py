@@ -1,5 +1,7 @@
 """PostToolUse(Edit|Write) — 수정된 Python 파일을 ruff 로 정리하고, 남은 위반을 Claude 에게 되돌린다."""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
@@ -31,7 +33,11 @@ def main() -> int:
     ruff = ["uv", "run", "--directory", str(BACKEND), "ruff"]
     config = ["--config", str(BACKEND / "pyproject.toml")]
     subprocess.run([*ruff, "format", *config, str(path)], capture_output=True, check=False)
-    check = subprocess.run([*ruff, "check", "--fix", *config, str(path)], capture_output=True, text=True, check=False)
+    # 편집 도중에는 미사용 import(F401)를 보지 않는다. 다음 편집에서 쓸 import 를 지우지 않도록.
+    # 남은 미사용 import 는 Stop 의 make check 가 잡는다.
+    check = subprocess.run(
+        [*ruff, "check", "--fix", "--ignore", "F401", *config, str(path)], capture_output=True, text=True, check=False
+    )
     if check.returncode != 0:
         sys.stderr.write(f"ruff 위반이 남아 있다 — 고친 뒤 계속하라:\n{check.stdout}{check.stderr}")
         return 2
