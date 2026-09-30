@@ -39,6 +39,37 @@ addopts = ["--import-mode=importlib"]
 root_package = "trading_agent"
 
 [[tool.importlinter.contracts]]
+name = "토스 주문 API 는 broker 만 부른다"
+type = "protected"
+protected_modules = ["trading_agent.agent.tools.fin_openapi.toss.order"]
+allowed_importers = ["trading_agent.agent.order.broker"]
+
+[[tool.importlinter.contracts]]
+name = "승인(grant)은 승인 게이트·실행 노드·broker 만 다룬다"
+type = "protected"
+protected_modules = ["trading_agent.agent.order.approval"]
+allowed_importers = [
+    "trading_agent.agent.node.approval",
+    "trading_agent.agent.node.execution",
+    "trading_agent.agent.order.broker",
+]
+
+[[tool.importlinter.contracts]]
+name = "판단 계층과 전략은 주문 실행 경로에 닿지 않는다 (간접 import 포함)"
+type = "forbidden"
+source_modules = [
+    "trading_agent.agent.node.analysis",
+    "trading_agent.agent.node.discuss",
+    "trading_agent.agent.node.decision",
+    "trading_agent.strategy",
+]
+forbidden_modules = [
+    "trading_agent.agent.tools.fin_openapi.toss.order",
+    "trading_agent.agent.order.approval",
+    "trading_agent.agent.order.broker",
+]
+
+[[tool.importlinter.contracts]]
 name = "노드는 서로 import 하지 않는다 — 그래프 state 로만 주고받는다"
 type = "independence"
 modules = ["trading_agent.agent.node.*.*"]

@@ -21,4 +21,4 @@ def test_order_domain_dataclasses_have_no_float_fields() -> None:
             for field_name, hint in typing.get_type_hints(cls).items():
                 assert not _mentions_float(hint), f"{name}.{field_name} 에 float 가 있다"
             checked.append(name)
-    assert {"OrderProposal", "ApprovedOrder"} <= set(checked)
+    assert {"OrderProposal", "ApprovedOrder", "OrderReceipt"} <= set(checked)
