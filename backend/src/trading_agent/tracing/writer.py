@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from trading_agent.tracing.redact import Redactor
 
@@ -43,10 +43,25 @@ class TraceWriter:
         self._started = datetime.now(UTC)
         self._nodes: dict[str, dict[str, float | int]] = {}
         self._errors: list[dict[str, Any]] = []
-        (run_dir / "payloads").mkdir(parents=True, exist_ok=False)
+        run_dir.mkdir(parents=True, exist_ok=False)
+        (run_dir / "payloads").mkdir()
+
+    def _scrub(self, value: object) -> Any:
+        """JSON 으로 쓸 수 있는 값으로 바꾸면서 모든 문자열(키 포함)에서 비밀값을 가린다. 마스킹은 여기 한 곳이다."""
+        if isinstance(value, str):
+            return self._redact(value)
+        if value is None or isinstance(value, bool | int | float):
+            return value
+        if isinstance(value, dict):
+            mapping = cast("dict[object, object]", value)
+            return {self._redact(str(key)): self._scrub(item) for key, item in mapping.items()}
+        if isinstance(value, list | tuple):
+            sequence = cast("list[object] | tuple[object, ...]", value)
+            return [self._scrub(item) for item in sequence]
+        return self._scrub(to_jsonable(value))
 
     def _dumps(self, value: object, *, indent: int | None = None) -> str:
-        return self._redact(json.dumps(value, default=to_jsonable, ensure_ascii=False, indent=indent))
+        return json.dumps(self._scrub(value), ensure_ascii=False, indent=indent)
 
     def write_json(self, name: str, value: object) -> Path:
         path = self.run_dir / name
@@ -67,13 +82,13 @@ class TraceWriter:
             self._seq += 1
             seq = self._seq
             line: dict[str, Any] = {
+                **fields,
                 "seq": seq,
                 "ts": datetime.now(UTC).isoformat(),
                 "step": step,
                 "node": node,
                 "kind": kind,
                 "ms": None if ms is None else round(ms, 1),
-                **fields,
             }
             if payload is not None:
                 name = f"payloads/{seq:04d}.json"
@@ -110,4 +125,5 @@ class TraceWriter:
                 "nodes": {name: {k: round(v, 1) for k, v in s.items()} for name, s in self._nodes.items()},
             }
         self.write_json("summary.json", summary)
-        return summary
+        masked: dict[str, Any] = self._scrub(summary)
+        return masked
