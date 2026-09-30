@@ -15,7 +15,7 @@ description: 트레이딩 그래프를 dry-run 으로 실행해 증거(run 디�
 
 ## 과거 run 의 판단 근거를 물을 때
 
-기존 run 디렉터리를 읽어 답한다. `backend/runs/` 에서 날짜와 ticker 로 디렉터리를 고르고, `proposal.json` 의 rationale → decision 노드의 `llm_call` payload → 그 입력이 된 토론·분석 노드의 payload 순서로 거슬러 올라간다.
+기존 run 디렉터리를 읽어 답한다. `backend/runs/` 의 디렉터리 이름은 `<실행 시각 UTC %Y%m%dT%H%M%SZ>-<ticker>` 다 — 한국 시각 오전 9시 전에 한 실행은 UTC 로 전날이다. ticker 와 실행 시각으로 후보를 고르고 `final_state.json` 의 `as_of` 로 확인한 뒤, `proposal.json` 의 rationale → decision 노드의 `llm_call` payload → 그 입력이 된 토론·분석 노드의 payload 순서로 거슬러 올라간다.
 
 ## 완료 기준
 

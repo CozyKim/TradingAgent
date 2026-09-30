@@ -1,6 +1,6 @@
 # AGENTS.md
 
-토스증권 API 로 주문을 내는 LangGraph 멀티에이전트 트레이딩 시스템이다. 백엔드는 `backend/` 의 uv 프로젝트이고, 패키지는 `backend/src/trading_agent/` 다.
+토스증권 API 로 주문을 내는 LangGraph 멀티에이전트 트레이딩 시스템이다. 백엔드는 `backend/` 의 uv 프로젝트이고, 패키지는 `backend/src/trading_agent/` 다. 지금은 `get_broker()` 가 dry-run broker 만 돌려주고, live(토스) broker 는 아직 구현되지 않았다.
 
 ## 파이프라인
 
@@ -14,7 +14,7 @@ analysis(market·social·news·fundamental) → discuss(bull·bear researcher, h
 `OrderProposal` → approval 노드의 `grant()` → `ApprovedOrder` → execution 노드 → `get_broker().place()`
 
 - `ApprovedOrder` 는 `grant()` 로만 만들어진다. 승인 내용에 묶인 HMAC 서명을 pyright strict 의 `reportPrivateUsage`(비공개 `_sign`)와 런타임 검사가 함께 지키므로, `dataclasses.replace` 로 승인된 제안·승인자·시각을 바꾸면 거부된다.
-- 주문 수치는 `Decimal` 이다. LLM 출력 JSON 은 `json.loads(..., parse_float=Decimal)` 로 float 를 거치지 않고 파싱한다.
+- 주문 수치는 `Decimal` 이다. LLM 출력 JSON 은 `json.loads(..., parse_float=Decimal, parse_int=Decimal)` 로 float·int 를 거치지 않고 파싱한다.
 - live·dry-run 은 `current_mode()` 한 곳이 `TRADING_AGENT_MODE` 를 읽어 정하고, 기본값은 dry-run 이다.
 - 모듈 경계의 기준은 `backend/pyproject.toml` 의 import-linter 계약이다. 경계를 바꿀 때는 계약부터 고친다.
 - `backend/.env` 에는 dev·모의투자 설정만 둔다. live 자격 증명은 다른 보관처에 둔다.

@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import ModuleType
 
 
@@ -29,3 +30,15 @@ def test_circuit_breaker_allows_stop_with_warning(stop_check: ModuleType) -> Non
 
 def test_counter_path_is_sanitized(stop_check: ModuleType) -> None:
     assert stop_check.counter_path("../../etc/passwd").name == "etcpasswd.count"
+
+
+def test_gated_changes_cover_backend_and_hook_scripts(stop_check: ModuleType, repo: Path) -> None:
+    assert stop_check.gated_changes(repo) is False
+    (repo / "README.md").write_text("docs only\n")
+    assert stop_check.gated_changes(repo) is False
+    for relative in ("backend/x.py", ".claude/hooks/x.py", ".githooks/x.py"):
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 1\n")
+        assert stop_check.gated_changes(repo) is True, relative
+        path.unlink()

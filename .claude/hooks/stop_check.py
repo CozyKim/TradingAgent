@@ -1,4 +1,4 @@
-"""Stop 게이트 — backend 에 변경이 있으면 make check 가 통과해야 턴을 끝낸다.
+"""Stop 게이트 — make check 가 검사하는 경로(backend, hook 스크립트)에 변경이 있으면 통과해야 턴을 끝낸다.
 
 같은 세션에서 make check 가 MAX_BLOCKS 번 연속 실패하면, 그 전까지는 막고 MAX_BLOCKS 번째에는
 무한 루프 대신 경고와 함께 종료를 허용한다.
@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAX_BLOCKS = 3
 TAIL_LINES = 60
+GATED_PATHS = ("backend", ".claude/hooks", ".githooks")
 
 
 @dataclass(frozen=True)
@@ -50,13 +51,18 @@ def read_blocks(counter: Path) -> int:
         return 0
 
 
+def gated_changes(root: Path) -> bool:
+    """make check 가 검사하는 경로에 커밋되지 않은 변경이 있는가."""
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--", *GATED_PATHS], cwd=root, capture_output=True, text=True, check=False
+    )
+    return bool(status.stdout.strip())
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     counter = counter_path(str(data.get("session_id", "")))
-    status = subprocess.run(
-        ["git", "status", "--porcelain", "--", "backend"], cwd=ROOT, capture_output=True, text=True, check=False
-    )
-    changed = bool(status.stdout.strip())
+    changed = gated_changes(ROOT)
     check_passed, output = True, ""
     if changed:
         check = subprocess.run(
